@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lilies for you</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,500&display=swap" rel="stylesheet">
+<style>
+  /* VOICE tender, quiet, a gift  ·  IDEA a bouquet opening in the dark
+     PICTURE three stargazer lilies + bud, real 3D, blooming then swaying
+     COLOUR black/plum night, magenta petals, lime stamens, warm pollen
+     TYPE Cormorant Garamond italic  ·  LAYOUT full-screen scene, message centred */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  body { background: radial-gradient(ellipse 80% 60% at 50% 42%, #2a0a1d 0%, #0d0309 55%, #000 100%); touch-action: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; z-index: 0; }
+  #msg {
+    position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+    padding: 0 8vw; margin: 0 auto; max-width: 11em; text-align: center; color: #fff6fa; pointer-events: none;
+    font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-weight: 500;
+    font-size: clamp(32px, 8.5vw, 64px); line-height: 1.12; text-wrap: balance;
+    text-shadow: 0 0 6px rgba(0,0,0,.9), 0 2px 24px rgba(0,0,0,.95);
+    opacity: 0; transition: opacity 2.6s ease;
+  }
+  #msg small { display: block; margin-top: .7em; font-size: .5em; opacity: .85; }
+  #msg.show { opacity: 1; }
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom));
+    text-align: center; color: rgba(255,235,245,.4); pointer-events: none;
+    font: 13px system-ui, sans-serif; letter-spacing: .04em; opacity: 0; transition: opacity 2s ease 1.5s;
+  }
+  #hint.show { opacity: 1; }
+  .q {
+    position: fixed; z-index: 5; pointer-events: none; width: max-content; max-width: min(78vw, 13em);
+    text-align: center; color: #fff4f9; font-family: "Cormorant Garamond", Georgia, serif;
+    font-style: italic; font-weight: 500; font-size: clamp(24px, 6.6vw, 34px); line-height: 1.15; text-wrap: balance;
+    text-shadow: 0 0 2px rgba(60,0,25,.9), 0 0 14px rgba(255,90,150,.75), 0 0 34px rgba(255,60,130,.45), 0 2px 18px rgba(0,0,0,.9);
+    animation: rise 6s cubic-bezier(.2,.7,.2,1) forwards;
+  }
+  .q::before { content: ""; position: absolute; inset: -22px -30px; z-index: -1; background: radial-gradient(closest-side, rgba(22,0,12,.62), rgba(22,0,12,0)); }
+  .q.out { animation: leave .6s ease forwards; }
+  @keyframes rise {
+    0%   { opacity: 0; transform: translate(-50%, -20%) scale(.9); filter: blur(6px); }
+    14%  { opacity: 1; transform: translate(-50%, -55%) scale(1);  filter: blur(0); }
+    78%  { opacity: 1; transform: translate(-50%, -85%); filter: blur(0); }
+    100% { opacity: 0; transform: translate(-50%, -115%); filter: blur(3px); }
+  }
+  @keyframes leave { to { opacity: 0; filter: blur(5px); } }
+  @media (prefers-reduced-motion: reduce) { .q { animation-duration: 7s; } }
+  #err { position: fixed; inset: 0; display: none; place-items: center; color: #fbd; font: 18px Georgia, serif; text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="msg"></div>
+<div id="hint">tap a petal to pull it off · drag to turn</div>
+<div id="err">These lilies need WebGL to bloom.<br>Try opening the link in Safari or Chrome.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+/* ======== Personalize here ======== */
+const CONFIG = {
+  line1: "",                   // optional message, e.g. "Who needs flowers?"
+  line2: "",
+  to: "",                      // e.g. "for Sarah" — appears small under the message
+  name: "Syrine",
+  // one sweet line per petal (18 lily petals), revealed in this order
+  quotes: [
+    "Every petal knows your name, Syrine.",
+    "Even the flowers blush when you smile.",
+    "Pretty face. Prettier mind. Prettiest heart.",
+    "You're my favourite thought, every single day.",
+    "Your smile rewrote all my code.",
+    "Smart and beautiful? That's not fair, Syrine.",
+    "Your mind is my favourite place to be.",
+    "You make ordinary days feel like poetry.",
+    "Beautiful outside. Breathtaking inside.",
+    "I'd pick you over every flower on earth.",
+    "Your heart is softer than any petal here.",
+    "Brilliant, gentle, glowing. Simply you.",
+    "You're beautiful in every language.",
+    "I'd choose you in every version of the world.",
+    "My heart only compiles for you.",
+    "You're the answer to every “loves me”.",
+    "Lilies bloom once a year. You bloom every day.",
+    "The last petal whispers: it's you, always."
+  ],
+  finale: ["No petals left, Syrine.", "Lucky for me, the reasons never run out."]
+};
+/* ================================== */
+
+const msg = document.getElementById("msg"), hint = document.getElementById("hint");
+[CONFIG.line1, CONFIG.line2].filter(Boolean).forEach((t, i) => { if (i) msg.appendChild(document.createElement("br")); msg.appendChild(document.createTextNode(t)); });
+if (CONFIG.to) { const s = document.createElement("small"); s.textContent = CONFIG.to; msg.appendChild(s); }
+
+if (!window.THREE) { document.getElementById("err").style.display = "grid"; throw new Error("three.js missing"); }
+const T = THREE, R = (a, b) => a + Math.random() * (b - a), lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+let renderer;
+try { renderer = new T.WebGLRenderer({ canvas: document.getElementById("c"), antialias: true, alpha: true }); }
+catch (e) { document.getElementById("err").style.display = "grid"; throw e; }
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.outputEncoding = T.sRGBEncoding;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .92;
+const scene = new T.Scene();
+scene.fog = new T.Fog(0x050104, 9, 18);
+const camera = new T.PerspectiveCamera(38, 1, .1, 60);
+const ANISO = renderer.capabilities.getMaxAnisotropy();
+
+/* ---------- lights ---------- */
+scene.add(new T.HemisphereLight(0xffeef6, 0x1a0610, .5));
+const key = new T.DirectionalLight(0xfff0e6, 1.45); key.position.set(2.5, 4, 5); scene.add(key);
+const rim = new T.DirectionalLight(0xffc8e6, 1.5); rim.position.set(-3, 2, -4); scene.add(rim);
+const fill = new T.PointLight(0xff6fa8, .8, 9); fill.position.set(0, -.5, 3); scene.add(fill);
+
+/* ---------- painted textures (u = along the petal, v = across) ---------- */
+function ramp(stops, t) {
+  for (let i = 0; i < stops.length - 1; i++) if (t <= stops[i + 1][0]) {
+    const k = (t - stops[i][0]) / (stops[i + 1][0] - stops[i][0]);
+    return stops[i][1].map((c, j) => lerp(c, stops[i + 1][1][j], k));
+  }
+  return stops[stops.length - 1][1];
+}
+const KINDS = {
+  lily: { ramp: [[0, [130, 175, 50]], [.1, [150, 160, 45]], [.2, [120, 8, 40]], [.42, [192, 18, 78]], [.75, [218, 40, 104]], [1, [230, 80, 136]]], rim: [250, 214, 232], margin: true },
+  bud:  { ramp: [[0, [90, 140, 48]], [.45, [118, 152, 58]], [.75, [186, 104, 128]], [1, [214, 140, 160]]], rim: [206, 228, 172], margin: true },
+  leaf: { ramp: [[0, [40, 92, 34]], [.5, [48, 110, 40]], [1, [60, 120, 44]]], rim: [70, 130, 52], margin: false }
+};
+function paint(kind) {
+  const K = KINDS[kind], W = 256, H = 1024, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d"), img = g.createImageData(W, H), d = img.data, edge = K.margin ? .9 : 1.01;
+  for (let y = 0; y < H; y++) {
+    const u = y / H, base = ramp(K.ramp, u);
+    for (let x = 0; x < W; x++) {
+      const av = Math.abs(x / (W - 1) * 2 - 1), i = (y * W + x) * 4;
+      if (av > edge) { d[i + 3] = 0; continue; }
+      const t = smooth(.68, .9, av) * (kind === "leaf" ? .25 : .85) * (.55 + .45 * Math.min(1, u * 3));
+      const n = .93 + .08 * Math.sin(x * .05 + y * .013) * Math.sin(y * .021 - x * .03) + Math.random() * .05;
+      for (let c = 0; c < 3; c++) d[i + c] = Math.min(255, lerp(base[c], K.rim[c], t) * n);
+      d[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  g.globalCompositeOperation = "source-atop";
+  for (let i = 0; i < 260; i++) {                                    // veins
+    const x1 = R(0, W), y1 = H * R(.55, 1);
+    g.strokeStyle = Math.random() < .5 ? "rgba(255,190,215,.07)" : "rgba(70,0,25,.08)";
+    if (kind === "leaf") g.strokeStyle = Math.random() < .5 ? "rgba(150,210,110,.08)" : "rgba(10,40,10,.12)";
+    g.lineWidth = R(.6, 1.6); g.beginPath(); g.moveTo(W / 2 + (x1 - W / 2) * .15, 0);
+    g.quadraticCurveTo(W / 2 + (x1 - W / 2) * .8, y1 * .4, x1, y1); g.stroke();
+  }
+  if (kind === "leaf") {
+    g.fillStyle = "rgba(170,215,110,.55)"; for (let y = 0; y < H; y += 2) g.fillRect(W / 2 - 2, y, 4, 2);
+  }
+  if (kind === "lily") {
+    for (let i = 0; i < 2600; i++) {                                 // nectar stripe
+      const u = Math.pow(Math.random(), 1.3) * .74, sp = (1 - u / .74);
+      g.strokeStyle = Math.random() < .18 ? `rgba(235,140,40,${.5 * sp})` : `rgba(${R(180, 215)},${R(215, 235)},${R(70, 110)},${.75 * sp})`;
+      const x = W / 2 + R(-1, 1) * 22 * sp, y = u * H;
+      g.lineWidth = R(1, 2.4); g.beginPath(); g.moveTo(x, y); g.lineTo(x + R(-1, 1), y + R(6, 16)); g.stroke();
+    }
+    for (let i = 0; i < 170; i++) {                                   // spots + raised papillae
+      const u = .1 + Math.pow(Math.random(), 1.4) * .62, v = R(-.8, .8);
+      if (Math.abs(v) < .12) continue;
+      const x = (v + 1) / 2 * W, y = u * H, rx = R(1.6, 5.5) * (1.2 - u * .4), ry = rx * R(2, 3.4);
+      g.fillStyle = `rgba(${R(70, 100)},0,${R(20, 35)},${R(.7, 1)})`;
+      g.beginPath(); g.ellipse(x, y, rx, ry, R(-.2, .2), 0, 6.283); g.fill();
+      g.fillStyle = "rgba(255,130,165,.35)"; g.beginPath(); g.ellipse(x - rx * .3, y - ry * .3, rx * .3, ry * .3, 0, 0, 6.283); g.fill();
+    }
+  }
+  if (K.margin) {                                                     // fuzzy rim hairs
+    g.globalCompositeOperation = "source-over";
+    for (let i = 0; i < 1700; i++) {
+      const y = R(.03, .97) * H, s = Math.random() < .5 ? -1 : 1, x0 = s < 0 ? W * .05 + R(0, 4) : W * .95 - R(0, 4);
+      const a = (s < 0 ? Math.PI : 0) + R(-.6, .6), len = R(4, 14);
+      g.strokeStyle = kind === "bud" ? `rgb(${R(200, 225)},${R(225, 240)},${R(170, 195)})` : `rgb(${R(245, 255)},${R(215, 238)},${R(232, 248)})`;
+      g.lineWidth = 1.4; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + Math.cos(a) * len, y + Math.sin(a) * len * 1.6); g.stroke();
+    }
+  }
+  const tex = new T.CanvasTexture(cv); tex.encoding = T.sRGBEncoding; tex.anisotropy = ANISO; return tex;
+}
+const petalMat = kind => {
+  const map = paint(kind);
+  return new T.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: kind === "leaf" ? .03 : .09,
+    roughness: kind === "leaf" ? .5 : .62, side: T.DoubleSide, alphaTest: .5 });
+};
+const MAT = { lilyA: petalMat("lily"), lilyB: petalMat("lily"), bud: petalMat("bud"), leaf: petalMat("leaf") };
+const solid = (color, rough = .55, emi = 0) => new T.MeshStandardMaterial({ color, roughness: rough, emissive: color, emissiveIntensity: emi });
+const M = { stem: solid(0x1d4a12, .7, 0), filament: solid(0x9fc04a, .45, .06), anther: solid(0x7a2a0c, .95, .05), pistil: solid(0xa9c75a, .45, .1), stigma: solid(0x5d7d22, .7, .05) };
+
+/* ---------- strip geometry: a grid that we re-shape every frame ---------- */
+function strip(NU, NV) {
+  const g = new T.BufferGeometry(), n = (NU + 1) * (NV + 1), uv = new Float32Array(n * 2), idx = [];
+  for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) { const k = i * (NV + 1) + j; uv[k * 2] = j / NV; uv[k * 2 + 1] = 1 - i / NU; }
+  for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = i * (NV + 1) + j, c = a + NV + 1; idx.push(a, c, a + 1, a + 1, c, c + 1); }
+  g.setIndex(idx); g.setAttribute("position", new T.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute("uv", new T.BufferAttribute(uv, 2));
+  return g;
+}
+const profile = u => Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(Math.max(u, .001), .6))), .8);
+
+/* a petal/leaf grows from the origin along azimuth phi; its angle from the
+   vertical axis goes th0 -> th1 along its length (the lily's recurve) */
+function shapeStrip(p, th0, th1, wsc, cup, r0, t, flutter) {
+  const pos = p.geo.attributes.position.array, NU = p.NU, NV = p.NV, cx = Math.cos(p.phi), sz = Math.sin(p.phi), ds = p.L / NU;
+  let x = cx * r0, y = p.y0 || 0, z = sz * r0, k = 0;
+  for (let i = 0; i <= NU; i++) {
+    const u = i / NU, th = th0 + (th1 - th0) * Math.pow(u, 1.7) + flutter * u, s = Math.sin(th), c = Math.cos(th);
+    const w = p.w * p.L * wsc * profile(u) + .006 * p.L * (1 - u), tw = p.tw * u, ct = Math.cos(tw), st = Math.sin(tw);
+    const ax = -sz * ct - c * cx * st, ay = s * st, az = cx * ct - c * sz * st;      // across (twisted)
+    const nx = -c * cx * ct + sz * st, ny = s * ct, nz = -c * sz * ct - cx * st;      // inner-face normal
+    for (let j = 0; j <= NV; j++, k += 3) {
+      const v = j / NV * 2 - 1, av = Math.abs(v);
+      const off = (cup * v * v + p.ruf * av * av * av * Math.sin(u * 23 + p.ph + v * 1.5) * u) * w, a = v * w * p.wm;
+      pos[k] = x + ax * a + nx * off; pos[k + 1] = y + ay * a + ny * off; pos[k + 2] = z + az * a + nz * off;
+    }
+    x += s * cx * ds; y += c * ds; z += s * sz * ds;
+  }
+  p.geo.attributes.position.needsUpdate = true; p.geo.computeVertexNormals();
+}
+
+/* ---------- a lily: 6 tepals + stamens, blooms with b in [0,1] ---------- */
+const Y = new T.Vector3(0, 1, 0);
+function makeFlower(pos, dir, L, kind, delay) {
+  const head = new T.Group(), sway = new T.Group();
+  head.position.copy(pos); head.quaternion.setFromUnitVectors(Y, dir.clone().normalize()); head.add(sway);
+  const base = R(0, 6.28), petals = [];
+  for (let k = 0; k < 6; k++) {
+    const inner = k % 2 === 1, p = {
+      NU: 30, NV: 10, phi: base + k * Math.PI / 3 + R(-.1, .1), L: L * (inner ? R(.92, .98) : R(.98, 1.06)), w: inner ? R(.26, .3) : R(.2, .23),
+      ph: R(0, 6.28), ruf: inner ? R(.1, .16) : R(.05, .1), tw: R(-.35, .35), wm: 1 / .9,
+      c0: inner ? .06 : .14, c1: inner ? -.06 : .02, o0: inner ? R(.72, .82) : R(.82, .95), o1: R(2, 2.45), r0c: inner ? .02 : .05
+    };
+    p.geo = strip(p.NU, p.NV);
+    p.mesh = new T.Mesh(p.geo, kind === "bud" ? MAT.bud : (inner ? MAT.lilyA : MAT.lilyB));
+    p.mesh.userData.petal = p; p.flower = kind; sway.add(p.mesh);
+    petals.push(p);
+  }
+  const stamens = new T.Group(); sway.add(stamens);
+  if (kind !== "bud") for (let k = 0; k < 7; k++) {
+    const pistil = k === 6, ps = base + k * Math.PI / 3 + Math.PI / 6 + R(-.25, .25), r = new T.Vector3(Math.cos(ps), 0, Math.sin(ps)), at = (a, b) => r.clone().multiplyScalar(a * L).add(new T.Vector3(0, b * L, 0));
+    const lift = R(-.05, .06), curve = new T.CatmullRomCurve3(pistil
+      ? [at(0, .02), at(.08, .32), at(.2, .6), at(.27, .72)]
+      : [at(0, .02), at(.16, .3), at(.4, .47 + lift), at(R(.6, .68), .47 + lift)]);
+    stamens.add(new T.Mesh(new T.TubeGeometry(curve, 24, (pistil ? .011 : .007) * L, 6), pistil ? M.pistil : M.filament));
+    const tip = curve.getPoint(1);
+    if (pistil) { const s = new T.Mesh(new T.SphereGeometry(.03 * L, 12, 10), M.stigma); s.position.copy(tip); s.scale.set(1, .7, 1); stamens.add(s); }
+    else {
+      const an = new T.Mesh(new T.SphereGeometry(1, 12, 10), M.anther); an.position.copy(tip); an.scale.set(.022 * L, .02 * L, .08 * L);
+      const axis = new T.Vector3(-r.z, R(-.3, .3), r.x).normalize(); an.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), axis); stamens.add(an);
+    }
+  }
+  return { head, sway, petals, stamens, kind, delay, ph: R(0, 6.28),
+    update(t, b) {
+      for (const p of petals) if (!p.gone) shapeStrip(p, lerp(p.c0, p.o0, b), lerp(p.c1, p.o1, b), lerp(.42, 1, b), lerp(.95, .32, b), lerp(p.r0c, .04, b) * L, t, .04 * Math.sin(t * 1.6 + p.ph) * (.3 + b));
+      const s = Math.max(.001, smooth(.3, 1, b)); stamens.scale.set(s, s, s);
+      sway.rotation.set(.05 * Math.sin(t * .9 + this.ph), 0, .06 * Math.sin(t * .7 + this.ph * 1.3));
+    } };
+}
+
+function makeLeaf(at, phi, L, w) {
+  const p = { NU: 26, NV: 6, phi, L, w, ph: R(0, 6.28), ruf: .05, tw: R(-.4, .4), wm: 1, y0: 0 };
+  p.geo = strip(p.NU, p.NV); shapeStrip(p, R(.35, .55), R(1.6, 2.1), 1, .28, .02, 0, 0);
+  const m = new T.Mesh(p.geo, MAT.leaf); m.position.copy(at); return m;
+}
+
+/* ---------- the bouquet ---------- */
+const V = (x, y, z) => new T.Vector3(x, y, z);
+const BASE = V(.1, -3.3, 0), FOCUS = V(.05, -.15, 0);
+const pivot = new T.Group(), plant = new T.Group();
+pivot.position.copy(BASE); plant.position.copy(BASE).negate(); pivot.add(plant); scene.add(pivot);
+
+const flowers = [
+  makeFlower(V(-.75, 1.85, .1), V(-.25, .55, .8), 1, "lily", 1.3),
+  makeFlower(V(.82, .55, -.1), V(.45, .35, .82), .95, "lily", 2.3),
+  makeFlower(V(-.55, -.95, .35), V(-.15, .25, .95), 1, "lily", .3),
+  makeFlower(V(1.05, -1.55, .15), V(.55, -.5, .4), .62, "bud", 0)
+];
+flowers.forEach(f => plant.add(f.head));
+const stemTo = (f, pts) => {
+  const d = f.head.getWorldDirection ? new T.Vector3(0, 1, 0).applyQuaternion(f.head.quaternion) : Y;
+  const c = new T.CatmullRomCurve3([...pts, f.head.position.clone().addScaledVector(d, -.04)]);
+  plant.add(new T.Mesh(new T.TubeGeometry(c, 64, f.kind === "bud" ? .02 : .03, 8), M.stem));
+};
+stemTo(flowers[0], [BASE, V(-.08, -1.6, 0), V(-.45, .3, .05), V(-.68, 1.45, .05)]);
+stemTo(flowers[1], [BASE, V(.22, -1.7, 0), V(.62, -.35, -.1), V(.72, .2, -.12)]);
+stemTo(flowers[2], [BASE, V(.02, -2.3, .15), V(-.38, -1.5, .3), V(-.5, -1.25, .32)]);
+stemTo(flowers[3], [V(.25, -1.55, 0), V(.62, -1.25, .08), V(.9, -1.28, .12)]);
+[[V(.02, -2.5, 0), Math.PI + .1, 1.3, .1], [V(.16, -2.1, 0), .15, 1.2, .1], [V(-.25, -.5, .05), 2.9, 1, .09],
+ [V(.5, -.75, -.05), -.25, 1, .09], [V(.08, -3, -.05), 2.3, 1.1, .1], [V(.12, -2.95, .05), -.7, 1.15, .1], [V(-.3, .5, .02), 3.4, .85, .08]]
+  .forEach(([at, phi, L, w]) => plant.add(makeLeaf(at, phi, L, w)));
+
+/* ---------- pollen + bokeh ---------- */
+function dotTex() {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(.35, "rgba(255,255,255,.5)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new T.CanvasTexture(c);
+}
+const DOT = dotTex();
+function cloud(n, box, size, color, opacity) {
+  const g = new T.BufferGeometry(), a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { a[i * 3] = R(-box[0], box[0]); a[i * 3 + 1] = R(-box[1], box[1]); a[i * 3 + 2] = R(box[2], box[3]); }
+  g.setAttribute("position", new T.BufferAttribute(a, 3));
+  const pts = new T.Points(g, new T.PointsMaterial({ size, map: DOT, color, transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending, fog: false }));
+  scene.add(pts); return pts;
+}
+const pollen = cloud(170, [2.8, 3.6, -1.6, 1.8], .05, 0xffd49a, .85);
+const bokeh = cloud(28, [6, 6, -9, -6], .9, 0xff5c9a, .1);
+
+/* ---------- camera framing + drag ---------- */
+let fitDist = 10;
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const tn = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+  fitDist = Math.max(3.1 / tn, 1.45 / (tn * camera.aspect));
+}
+addEventListener("resize", resize); resize();
+
+let yawD = 0, pitchD = 0, drag = null, moved = 0;
+addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY }; moved = 0; });
+addEventListener("pointermove", e => {
+  if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; moved += Math.abs(dx) + Math.abs(dy);
+  yawD = Math.max(-1, Math.min(1, yawD - dx * .006)); pitchD = Math.max(-.45, Math.min(.45, pitchD + dy * .004)); drag = { x: e.clientX, y: e.clientY };
+});
+addEventListener("pointerup", e => { if (drag && moved < 8 && shown) tap(e); drag = null; });
+
+/* ---------- petal picking ---------- */
+const ray = new T.Raycaster(), ndc = new T.Vector2();
+const pickable = flowers.filter(f => f.kind !== "bud").flatMap(f => f.petals);
+const falling = [];
+let picked = 0, finaleTimer, finaleReady = false;
+function showQuote(text, x, y) {
+  document.querySelectorAll(".q:not(.out)").forEach(o => { o.classList.add("out"); setTimeout(() => o.remove(), 700); });
+  const el = document.createElement("div"); el.className = "q"; el.textContent = text;
+  el.style.left = Math.min(innerWidth * .68, Math.max(innerWidth * .32, x)) + "px";
+  el.style.top = Math.min(innerHeight * .8, Math.max(innerHeight * .24, y)) + "px";
+  document.body.appendChild(el); setTimeout(() => el.remove(), 6200);
+}
+function tap(e) {
+  if (picked >= pickable.length) { if (finaleReady) restart(); return; }
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(pickable.filter(p => !p.gone).map(p => p.mesh), false)[0];
+  if (!hit) return;
+  const p = hit.object.userData.petal; p.gone = true; p.mesh.visible = false;
+  const mat = p.mesh.material.clone(); mat.transparent = true; mat.alphaTest = .02;
+  const m = new T.Mesh(p.geo.clone(), mat); p.mesh.matrixWorld.decompose(m.position, m.quaternion, m.scale); scene.add(m);
+  const box = new T.Box3().setFromObject(m), c = box.getCenter(new T.Vector3()), head = new T.Vector3().setFromMatrixPosition(p.mesh.matrixWorld);
+  // pivot the falling copy around its own centre so it tumbles naturally
+  m.geometry.applyMatrix4(new T.Matrix4().makeTranslation(...c.clone().applyMatrix4(m.matrixWorld.clone().invert()).negate().toArray()));
+  m.updateMatrixWorld(); m.position.copy(c);
+  const out = c.clone().sub(head).normalize();
+  falling.push({ m, v: out.multiplyScalar(.022).add(new T.Vector3(R(-.004, .004), .012, .012)), ax: new T.Vector3(R(-1, 1), R(-1, 1), R(-1, 1)).normalize(), spin: R(.03, .07), age: 0, ph: R(0, 6) });
+  picked++;
+  showQuote(CONFIG.quotes[(picked - 1) % CONFIG.quotes.length], e.clientX, e.clientY);
+  if (picked >= pickable.length) {
+    finaleTimer = setTimeout(() => { finaleReady = true; msg.textContent = "";
+      CONFIG.finale.forEach((t, i) => { if (i) msg.appendChild(document.createElement("br")); msg.appendChild(document.createTextNode(t)); });
+      msg.classList.add("show"); hint.textContent = "tap anywhere to bloom again"; hint.classList.add("show"); }, 5000);
+  }
+  hint.classList.remove("show");
+}
+function updateFalling() {
+  for (let i = falling.length - 1; i >= 0; i--) {
+    const f = falling[i]; f.age++;
+    f.v.y -= .00045; f.v.multiplyScalar(.985);
+    f.m.position.add(f.v); f.m.position.x += Math.sin(f.age * .05 + f.ph) * .006;
+    f.m.rotateOnAxis(f.ax, f.spin * (.6 + .4 * Math.sin(f.age * .04)));
+    if (f.age > 90) f.m.material.opacity = Math.max(0, 1 - (f.age - 90) / 120);
+    if (f.age > 210) { scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); falling.splice(i, 1); }
+  }
+}
+addEventListener("pointercancel", () => drag = null);
+
+/* ---------- timeline ---------- */
+let t0 = performance.now(), shown = false, msgTimer;
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+function restart() {
+  t0 = performance.now(); shown = false; picked = 0; finaleReady = false; clearTimeout(msgTimer); clearTimeout(finaleTimer);
+  msg.classList.remove("show"); hint.classList.remove("show"); document.querySelectorAll(".q").forEach(o => o.remove());
+  hint.textContent = "tap a petal to pull it off · drag to turn";
+  for (const p of pickable) { p.gone = false; p.mesh.visible = true; }
+}
+
+function frame(now) {
+  const t = (now - t0) / 1000, tt = now / 1000;
+  for (const f of flowers) f.update(tt, f.kind === "bud" ? .04 + .03 * Math.sin(tt * .8) : ease(Math.min(1, Math.max(0, (t - f.delay) / 4.6))));
+  pivot.rotation.set(.018 * Math.sin(tt * .45), 0, .025 * Math.sin(tt * .6));
+  if (!drag) { yawD *= .985; pitchD *= .985; }
+  const intro = 1 - ease(Math.min(1, t / 7)), dist = fitDist * (1 + .12 * intro);
+  const yaw = .22 * Math.sin(tt * .11) + yawD + .25 * intro, pitch = .05 + .04 * Math.sin(tt * .13) + pitchD;
+  camera.position.set(FOCUS.x + Math.sin(yaw) * Math.cos(pitch) * dist, FOCUS.y + Math.sin(pitch) * dist, FOCUS.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(FOCUS.x, FOCUS.y, FOCUS.z);
+  const pa = pollen.geometry.attributes.position.array;
+  for (let i = 0; i < pa.length; i += 3) { pa[i + 1] += .0028; pa[i] += Math.sin(tt * .5 + i) * .0012; if (pa[i + 1] > 3.6) pa[i + 1] = -3.6; }
+  pollen.geometry.attributes.position.needsUpdate = true; pollen.material.opacity = .65 + .2 * Math.sin(tt * 1.7);
+  bokeh.rotation.z = tt * .01; updateFalling();
+  if (!shown && t > 7.4) { shown = true; msgTimer = setTimeout(() => { if (CONFIG.line1 || CONFIG.line2) msg.classList.add("show"); hint.classList.add("show"); }, 200); }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
